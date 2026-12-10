@@ -292,9 +292,10 @@ void updateSimulation(uint32_t now) {
     PetRuntime& p = pets[i];
 
     if (now < p.scaredUntil) {
-      float dartSpeed = 2.6f;
+      float dartSpeed = 3.2f;
+      if (random(0, 12) == 0) p.facingRight = !p.facingRight;
       p.vx = p.facingRight ? dartSpeed : -dartSpeed;
-      p.vy = sinf(now * 0.03f + i * 2.1f) * 1.4f;
+      p.vy = sinf(now * 0.045f + i * 2.3f) * 2.2f;
     } else {
       // Chase nearest pellet once it falls into view (y >= 52)
       int bestPellet = -1;
@@ -479,16 +480,37 @@ void handleButton(uint32_t now) {
 }
 
 void handleVibration(uint32_t now) {
+  static uint32_t lastVibMs = 0;
+  static uint32_t firstTapMs = 0;
+
+  if (firstTapMs > 0 && (now - firstTapMs > 900)) {
+    firstTapMs = 0; // Single tap timed out without 2nd tap
+  }
+
   if (!vibTriggered) return;
   vibTriggered = false;
-  if (now - lastTapFeedMs < 1500) return;
-  lastTapFeedMs = now;
 
+  if (now - lastVibMs < 180) return; // Debounce mechanical spring bounce
+  lastVibMs = now;
+
+  // Every valid tap startles the fish; continuous tapping keeps them darting around!
   for (int i = 0; i < state.petCount; ++i) {
-    pets[i].scaredUntil = now + 450;
+    pets[i].scaredUntil = now + 700;
+    pets[i].facingRight = (random(0, 2) == 0);
+    pets[i].targetY = random(42, SCREEN_H - 48);
   }
-  dropFood();
-  saveState();
+
+  // Require a double-tap (180ms ~ 900ms apart) to drop food
+  if (firstTapMs == 0) {
+    firstTapMs = now;
+  } else {
+    firstTapMs = 0;
+    if (now - lastTapFeedMs >= 1800) {
+      lastTapFeedMs = now;
+      dropFood();
+      saveState();
+    }
+  }
 }
 
 String escapeJson(const char* s) {
