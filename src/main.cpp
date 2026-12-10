@@ -52,6 +52,7 @@ struct PetRuntime {
   uint8_t frame;
   uint32_t happyUntil;
   uint32_t scaredUntil;
+  uint8_t  scareLevel; // 1 = normal startle, 2 = 3-tap super startle (2x speed)
 };
 
 struct TankState {
@@ -128,6 +129,7 @@ void initPetMotion(int idx) {
   p.frame = idx & 1;
   p.happyUntil = 0;
   p.scaredUntil = 0;
+  p.scareLevel = 1;
 }
 
 void addDefaultPets() {
@@ -292,10 +294,11 @@ void updateSimulation(uint32_t now) {
     PetRuntime& p = pets[i];
 
     if (now < p.scaredUntil) {
-      float dartSpeed = 3.2f;
-      if (random(0, 12) == 0) p.facingRight = !p.facingRight;
+      float dartSpeed = (p.scareLevel >= 2) ? 6.0f : 2.8f;
+      int flipChance = (p.scareLevel >= 2) ? 7 : 14;
+      if (random(0, flipChance) == 0) p.facingRight = !p.facingRight;
       p.vx = p.facingRight ? dartSpeed : -dartSpeed;
-      p.vy = sinf(now * 0.045f + i * 2.3f) * 2.2f;
+      p.vy = sinf(now * ((p.scareLevel >= 2) ? 0.08f : 0.04f) + i * 2.3f) * ((p.scareLevel >= 2) ? 3.2f : 2.0f);
     } else {
       // Chase nearest pellet once it falls into view (y >= 52)
       int bestPellet = -1;
@@ -481,34 +484,58 @@ void handleButton(uint32_t now) {
 
 void handleVibration(uint32_t now) {
   static uint32_t lastVibMs = 0;
-  static uint32_t firstTapMs = 0;
+  static uint8_t  tapCount = 0;
+  static uint32_t feedPendingAt = 0;
 
-  if (firstTapMs > 0 && (now - firstTapMs > 900)) {
-    firstTapMs = 0; // Single tap timed out without 2nd tap
+  // Execute delayed double-tap feed if 0.5s passed without a 3rd tap
+  if (feedPendingAt > 0 && now >= feedPendingAt) {
+    feedPendingAt = 0;
+    tapCount = 0;
+    if (now - lastTapFeedMs >= 2000) { // At least 2s between double-tap feeds
+      lastTapFeedMs = now;
+      dropFood();
+      saveState();
+    }
+  }
+
+  // Reset single tap if no 2nd tap within 850ms
+  if (tapCount == 1 && (now - lastVibMs > 850)) {
+    tapCount = 0;
+  }
+  if (tapCount >= 3 && (now - lastVibMs > 1200)) {
+    tapCount = 0;
   }
 
   if (!vibTriggered) return;
   vibTriggered = false;
 
-  if (now - lastVibMs < 180) return; // Debounce mechanical spring bounce
+  if (now - lastVibMs < 250) return; // 250ms debounce to prevent 1 bump -> 2 taps
   lastVibMs = now;
 
-  // Every valid tap startles the fish; continuous tapping keeps them darting around!
-  for (int i = 0; i < state.petCount; ++i) {
-    pets[i].scaredUntil = now + 700;
-    pets[i].facingRight = (random(0, 2) == 0);
-    pets[i].targetY = random(42, SCREEN_H - 48);
-  }
+  if (tapCount < 10) tapCount++;
 
-  // Require a double-tap (180ms ~ 900ms apart) to drop food
-  if (firstTapMs == 0) {
-    firstTapMs = now;
+  if (tapCount == 1) {
+    for (int i = 0; i < state.petCount; ++i) {
+      pets[i].scareLevel = 1;
+      pets[i].scaredUntil = now + 550;
+      pets[i].facingRight = (random(0, 2) == 0);
+      pets[i].targetY = random(42, SCREEN_H - 48);
+    }
+  } else if (tapCount == 2) {
+    // Wait 0.5s before dropping food in case a 3rd tap comes in
+    feedPendingAt = now + 500;
+    for (int i = 0; i < state.petCount; ++i) {
+      pets[i].scareLevel = 1;
+      pets[i].scaredUntil = now + 700;
+    }
   } else {
-    firstTapMs = 0;
-    if (now - lastTapFeedMs >= 1800) {
-      lastTapFeedMs = now;
-      dropFood();
-      saveState();
+    // 3+ taps: cancel food drop, 2x speed super-scare for 2.5s
+    feedPendingAt = 0;
+    for (int i = 0; i < state.petCount; ++i) {
+      pets[i].scareLevel = 2;
+      pets[i].scaredUntil = now + 2500;
+      pets[i].facingRight = (random(0, 2) == 0);
+      pets[i].targetY = random(36, SCREEN_H - 46);
     }
   }
 }
