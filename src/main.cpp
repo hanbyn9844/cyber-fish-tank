@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <driver/gpio.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <Update.h>
@@ -780,12 +781,21 @@ void handleWifi(uint32_t now) {
 
 void setup() {
   Serial.begin(115200);
+  Serial0.end(); // Release UART0 on GPIO20/21
   pinMode(BTN_BOOT, INPUT_PULLUP);
   pinMode(PIN_VIB, INPUT_PULLDOWN);
   attachInterrupt(digitalPinToInterrupt(PIN_VIB), onVibrationISR, RISING);
 
   prefs.begin("cyberfish2", false);
   loadState();
+
+  // Release UART0/strapping IOMUX on GPIO20, GPIO21, GPIO1, GPIO0 so SPI & PWM work cleanly
+  gpio_reset_pin(GPIO_NUM_21);
+  gpio_reset_pin(GPIO_NUM_20);
+  gpio_reset_pin(GPIO_NUM_10);
+  gpio_reset_pin(GPIO_NUM_3);
+  gpio_reset_pin(GPIO_NUM_1);
+  gpio_reset_pin(GPIO_NUM_0);
 
   tft.init();
   applyDisplaySettings();

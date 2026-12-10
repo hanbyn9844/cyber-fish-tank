@@ -14,7 +14,7 @@ public:
       auto cfg = _bus_instance.config();
       cfg.spi_host   = SPI2_HOST;
       cfg.spi_mode   = 0;
-      cfg.freq_write = 40000000; // 40 MHz SPI
+      cfg.freq_write = 27000000; // 27 MHz stable via GPIO matrix
       cfg.freq_read  = 16000000;
       cfg.spi_3wire  = false;
       cfg.use_lock   = true;
@@ -30,7 +30,7 @@ public:
 
     { // Panel configuration for 1.54" ST7789 240x240
       auto cfg = _panel_instance.config();
-      cfg.pin_cs           = 2;   // CS  -> GPIO2
+      cfg.pin_cs           = 0;   // CS  -> GPIO0
       cfg.pin_rst          = 10;  // RST -> GPIO10
       cfg.pin_busy         = -1;
       cfg.panel_width      = 240;
