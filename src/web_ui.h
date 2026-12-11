@@ -110,6 +110,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button class="btn btn-sec" style="flex:1" onclick="api('/api/rot')">棱镜方向 (<span id="rotVal">4</span>)</button>
         <button class="btn btn-sec" style="flex:1" onclick="api('/api/inv')">反色切换</button>
       </div>
+      <button class="btn btn-sec" style="width:100%;margin-top:8px" id="clkBtn" onclick="api('/api/clk')">时钟与天气挂件: 开</button>
     </div>
     <div class="card">
       <div class="row">
@@ -234,6 +235,7 @@ async function loadState(){
     document.getElementById('briRange').value=d.bri;
     document.getElementById('briVal').innerText=d.bri;
     document.getElementById('rotVal').innerText=d.rot;
+    document.getElementById('clkBtn').innerText='时钟与天气挂件: '+(d.clk?'开':'关');
     document.getElementById('ipPill').innerText=d.ip||'AP 模式';
 
     document.getElementById('scGrid').innerHTML=SCENES.map((s,i)=>

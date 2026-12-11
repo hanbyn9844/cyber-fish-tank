@@ -2,6 +2,7 @@
 #include <driver/gpio.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <time.h>
 #include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -61,6 +62,7 @@ struct TankState {
   uint8_t brightness = 220;
   uint8_t scene      = SCENE_STREAM;
   bool    airPump    = true;
+  bool    showClock  = true;
   float   oxygen     = 88.0f;
   uint8_t petCount   = 0;
 } state;
@@ -106,6 +108,13 @@ bool staConnecting = false;
 bool staConnected = false;
 bool apFallbackStarted = false;
 uint32_t staStartMs = 0;
+
+// Weather state (Nanhai, Foshan: 23.03N, 113.14E)
+bool hasWeather = false;
+float weatherTemp = 0.0f;
+int weatherCode = 0;
+uint32_t lastWeatherMs = 0;
+uint32_t weatherRetryAt = 0;
 
 void enableWifi();
 void disableWifi();
@@ -154,6 +163,7 @@ void saveState() {
   prefs.putUChar("bri", state.brightness);
   prefs.putUChar("scn", state.scene);
   prefs.putBool("air", state.airPump);
+  prefs.putBool("clk", state.showClock);
   prefs.putFloat("oxy", state.oxygen);
   prefs.putUChar("cnt", state.petCount);
   SavedPet buf[MAX_PETS];
@@ -169,6 +179,7 @@ void loadState() {
   state.brightness = prefs.getUChar("bri", 220);
   state.scene      = prefs.getUChar("scn", SCENE_STREAM);
   state.airPump    = prefs.getBool("air", true);
+  state.showClock  = prefs.getBool("clk", true);
   state.oxygen     = prefs.getFloat("oxy", 88.0f);
   state.petCount   = prefs.getUChar("cnt", 0);
   staSsid          = prefs.getString("ssid", DEFAULT_WIFI_SSID);
@@ -410,7 +421,51 @@ void renderFrame(uint32_t now) {
     canvas.fillRoundRect(16, 8, SCREEN_W - 32, 22, 6, 0x18E3);
     canvas.setTextColor(0xFFFF);
     canvas.setTextDatum(MC_DATUM);
+    canvas.setTextSize(1);
     canvas.drawString(hudMessage, SCREEN_W / 2, 19);
+  } else if (state.showClock) {
+    // Minimalist holographic clock + weather widget at top
+    struct tm ti;
+    if (getLocalTime(&ti, 0)) {
+      char tbuf[8];
+      snprintf(tbuf, sizeof(tbuf), "%02d:%02d", ti.tm_hour, ti.tm_min);
+      canvas.setTextColor(0xE7FF);
+      canvas.setTextDatum(TL_DATUM);
+      canvas.setTextSize(2);
+      canvas.drawString(tbuf, 10, 8);
+      canvas.setTextSize(1);
+    }
+    if (hasWeather) {
+      // Draw mini weather icon at x=166, y=10
+      int ix = 166, iy = 14;
+      if (weatherCode == 0) {
+        canvas.fillCircle(ix, iy, 4, 0xFFE0); // Sun
+      } else if (weatherCode <= 3) {
+        canvas.fillCircle(ix - 2, iy + 1, 3, 0xBDF7);
+        canvas.fillCircle(ix + 2, iy + 1, 3, 0xBDF7);
+        canvas.fillCircle(ix, iy - 1, 3, 0xFFFF); // Cloud
+      } else if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) {
+        canvas.fillCircle(ix, iy - 1, 3, 0x9CD3);
+        canvas.drawPixel(ix - 2, iy + 4, 0x07FF);
+        canvas.drawPixel(ix + 2, iy + 4, 0x07FF); // Rain
+      } else {
+        canvas.fillCircle(ix, iy, 3, 0xFD20);
+      }
+
+      const char* wlbl = "Clear";
+      if (weatherCode >= 1 && weatherCode <= 3) wlbl = "Cloud";
+      else if (weatherCode == 45 || weatherCode == 48) wlbl = "Fog";
+      else if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) wlbl = "Rain";
+      else if (weatherCode >= 71 && weatherCode <= 86) wlbl = "Snow";
+      else if (weatherCode >= 95) wlbl = "Storm";
+
+      char wbuf[20];
+      snprintf(wbuf, sizeof(wbuf), "%dC %s", (int)roundf(weatherTemp), wlbl);
+      canvas.setTextColor(0xFFE0);
+      canvas.setTextDatum(TR_DATUM);
+      canvas.setTextSize(1);
+      canvas.drawString(wbuf, SCREEN_W - 10, 11);
+    }
   }
 
   canvas.pushSprite(0, 0);
@@ -566,6 +621,7 @@ void setupWebServer() {
     j += ",\"bri\":" + String(state.brightness);
     j += ",\"sc\":" + String(state.scene);
     j += ",\"air\":" + String(state.airPump ? "true" : "false");
+    j += ",\"clk\":" + String(state.showClock ? "true" : "false");
     j += ",\"oxy\":" + String(state.oxygen, 1);
     String ipStr = staConnected ? WiFi.localIP().toString() : "AP 192.168.4.1";
     j += ",\"ip\":\"" + ipStr + "\"";
@@ -703,6 +759,13 @@ void setupWebServer() {
     server.send(200, "text/plain", state.invert ? "1" : "0");
   });
 
+  server.on("/api/clk", HTTP_GET, []() {
+    state.showClock = !state.showClock;
+    saveState();
+    showHud(state.showClock ? "Clock: ON" : "Clock: OFF");
+    server.send(200, "text/plain", state.showClock ? "1" : "0");
+  });
+
   server.on("/api/bri", HTTP_GET, []() {
     if (server.hasArg("v")) {
       state.brightness = (uint8_t)constrain(server.arg("v").toInt(), 20, 255);
@@ -813,6 +876,39 @@ void toggleWifi() {
   }
 }
 
+void fetchWeather() {
+  WiFiClient client;
+  client.setTimeout(1500);
+  if (!client.connect("api.open-meteo.com", 80)) return;
+
+  client.print(
+    "GET /v1/forecast?latitude=23.03&longitude=113.14&current_weather=true HTTP/1.1\r\n"
+    "Host: api.open-meteo.com\r\n"
+    "Connection: close\r\n\r\n"
+  );
+
+  uint32_t t0 = millis();
+  while (client.connected() && !client.available() && (millis() - t0 < 2000)) {
+    delay(5);
+  }
+  String body = "";
+  while (client.available()) {
+    body += client.readString();
+  }
+  client.stop();
+
+  int cwIdx = body.indexOf("\"current_weather\":");
+  if (cwIdx < 0) return;
+  String sub = body.substring(cwIdx);
+  int tIdx = sub.indexOf("\"temperature\":");
+  int cIdx = sub.indexOf("\"weathercode\":");
+  if (tIdx >= 0 && cIdx >= 0) {
+    weatherTemp = sub.substring(tIdx + 14).toFloat();
+    weatherCode = sub.substring(cIdx + 14).toInt();
+    hasWeather = true;
+  }
+}
+
 void handleWifi(uint32_t now) {
   if (!wifiEnabled) return;
   if (staConnecting) {
@@ -820,10 +916,20 @@ void handleWifi(uint32_t now) {
       staConnecting = false;
       staConnected = true;
       MDNS.begin("cyberfish");
-      showHud("IP: " + WiFi.localIP().toString(), 6000);
+      configTime(8 * 3600, 0, "ntp.aliyun.com", "pool.ntp.org");
+      weatherRetryAt = now + 2500;
+      showHud("IP: " + WiFi.localIP().toString(), 5000);
     } else if (now - staStartMs > 15000) {
       staConnecting = false;
       showHud("WiFi Not Found", 3000);
+    }
+  } else if (staConnected) {
+    if ((weatherRetryAt > 0 && now >= weatherRetryAt) ||
+        (hasWeather && (now - lastWeatherMs >= 1800000UL))) {
+      weatherRetryAt = 0;
+      lastWeatherMs = now;
+      fetchWeather();
+      if (!hasWeather) weatherRetryAt = now + 60000;
     }
   }
 }
