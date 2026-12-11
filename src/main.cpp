@@ -854,39 +854,57 @@ void toggleWifi() {
 
 void fetchWeather() {
   WiFiClient client;
-  client.setTimeout(2500);
-  if (!client.connect("api.open-meteo.com", 80)) return;
+  client.setTimeout(3000);
+  if (!client.connect("wttr.in", 80)) return;
 
   client.print(
-    "GET /v1/forecast?latitude=23.03&longitude=113.14&current_weather=true HTTP/1.0\r\n"
-    "Host: api.open-meteo.com\r\n"
+    "GET /Foshan?format=%t|%C HTTP/1.0\r\n"
+    "Host: wttr.in\r\n"
+    "User-Agent: curl/8.0\r\n"
     "Connection: close\r\n\r\n"
   );
 
   uint32_t t0 = millis();
-  while (client.connected() && !client.available() && (millis() - t0 < 2500)) {
+  while (client.connected() && !client.available() && (millis() - t0 < 3000)) {
     delay(5);
   }
-  String body = "";
+  String resp = "";
   while (client.available() || client.connected()) {
     while (client.available()) {
-      body += (char)client.read();
+      resp += (char)client.read();
     }
     if (!client.connected()) break;
     delay(2);
   }
   client.stop();
 
-  int cwIdx = body.indexOf("\"current_weather\":");
-  if (cwIdx < 0) return;
-  String sub = body.substring(cwIdx);
-  int tIdx = sub.indexOf("\"temperature\":");
-  int cIdx = sub.indexOf("\"weathercode\":");
-  if (tIdx >= 0 && cIdx >= 0) {
-    weatherTemp = sub.substring(tIdx + 14).toFloat();
-    weatherCode = sub.substring(cIdx + 14).toInt();
-    hasWeather = true;
+  int hdrEnd = resp.indexOf("\r\n\r\n");
+  if (hdrEnd < 0) return;
+  String body = resp.substring(hdrEnd + 4);
+  body.trim();
+
+  int sep = body.indexOf('|');
+  if (sep < 0) return;
+
+  String tempStr = body.substring(0, sep);
+  String condStr = body.substring(sep + 1);
+  condStr.toLowerCase();
+
+  weatherTemp = tempStr.toFloat();
+  if (condStr.indexOf("thunder") >= 0 || condStr.indexOf("storm") >= 0) {
+    weatherCode = 95; // 雷
+  } else if (condStr.indexOf("rain") >= 0 || condStr.indexOf("drizzle") >= 0 || condStr.indexOf("shower") >= 0) {
+    weatherCode = 61; // 雨
+  } else if (condStr.indexOf("snow") >= 0 || condStr.indexOf("sleet") >= 0) {
+    weatherCode = 71; // 雪
+  } else if (condStr.indexOf("fog") >= 0 || condStr.indexOf("mist") >= 0 || condStr.indexOf("haze") >= 0 || condStr.indexOf("smoky") >= 0) {
+    weatherCode = 45; // 雾
+  } else if (condStr.indexOf("cloud") >= 0 || condStr.indexOf("overcast") >= 0) {
+    weatherCode = 2;  // 多云
+  } else {
+    weatherCode = 0;  // 晴
   }
+  hasWeather = true;
 }
 
 void handleWifi(uint32_t now) {
