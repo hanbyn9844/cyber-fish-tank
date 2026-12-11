@@ -224,8 +224,8 @@ void dropFood(int count = 0) {
   for (int i = 0; i < MAX_PELLETS && dropped < count; ++i) {
     if (!pellets[i].active) {
       pellets[i].active = true;
-      pellets[i].x = random(28, SCREEN_W - 28);
-      pellets[i].y = random(4, 14);
+      pellets[i].x = random(36, SCREEN_W - 36);
+      pellets[i].y = random(16, 24);
       pellets[i].vy = 0.45f + (random(0, 20) / 100.0f);
       dropped++;
     }
@@ -360,15 +360,15 @@ void updateSimulation(uint32_t now) {
     p.x += p.vx;
     p.y += p.vy;
 
-    if (p.x < 24) {
-      p.x = 24;
+    if (p.x < 34) {
+      p.x = 34;
       p.facingRight = true;
-    } else if (p.x > SCREEN_W - 24) {
-      p.x = SCREEN_W - 24;
+    } else if (p.x > SCREEN_W - 34) {
+      p.x = SCREEN_W - 34;
       p.facingRight = false;
     }
-    if (p.y < 32) p.y = 32;
-    if (p.y > SCREEN_H - 44) p.y = SCREEN_H - 44;
+    if (p.y < 42) p.y = 42;
+    if (p.y > SCREEN_H - 48) p.y = SCREEN_H - 48;
 
     uint32_t animInterval = (now < p.scaredUntil || now < p.happyUntil) ? 100 : 220;
     if (now - p.animTimer > animInterval) {
@@ -418,13 +418,13 @@ void renderFrame(uint32_t now) {
   }
 
   if (now < hudUntil) {
-    canvas.fillRoundRect(16, 8, SCREEN_W - 32, 22, 6, 0x18E3);
+    canvas.fillRoundRect(22, 16, SCREEN_W - 44, 22, 6, 0x18E3);
     canvas.setTextColor(0xFFFF);
     canvas.setTextDatum(MC_DATUM);
     canvas.setTextSize(1);
-    canvas.drawString(hudMessage, SCREEN_W / 2, 19);
+    canvas.drawString(hudMessage, SCREEN_W / 2, 27);
   } else if (state.showClock) {
-    // Minimalist holographic clock + weather widget at top
+    // Minimalist holographic clock + weather widget inside 2.54cm prism safe area
     struct tm ti;
     if (getLocalTime(&ti, 0)) {
       char tbuf[8];
@@ -432,12 +432,12 @@ void renderFrame(uint32_t now) {
       canvas.setTextColor(0xE7FF);
       canvas.setTextDatum(TL_DATUM);
       canvas.setTextSize(2);
-      canvas.drawString(tbuf, 10, 8);
+      canvas.drawString(tbuf, 22, 18);
       canvas.setTextSize(1);
     }
     if (hasWeather) {
-      // Draw mini weather icon at x=166, y=10
-      int ix = 166, iy = 14;
+      // Mini weather icon inside safe margin
+      int ix = 148, iy = 25;
       if (weatherCode == 0) {
         canvas.fillCircle(ix, iy, 4, 0xFFE0); // Sun
       } else if (weatherCode <= 3) {
@@ -464,7 +464,7 @@ void renderFrame(uint32_t now) {
       canvas.setTextColor(0xFFE0);
       canvas.setTextDatum(TR_DATUM);
       canvas.setTextSize(1);
-      canvas.drawString(wbuf, SCREEN_W - 10, 11);
+      canvas.drawString(wbuf, SCREEN_W - 22, 22);
     }
   }
 
@@ -622,6 +622,9 @@ void setupWebServer() {
     j += ",\"sc\":" + String(state.scene);
     j += ",\"air\":" + String(state.airPump ? "true" : "false");
     j += ",\"clk\":" + String(state.showClock ? "true" : "false");
+    j += ",\"hasW\":" + String(hasWeather ? "true" : "false");
+    j += ",\"wt\":" + String(weatherTemp, 1);
+    j += ",\"wc\":" + String(weatherCode);
     j += ",\"oxy\":" + String(state.oxygen, 1);
     String ipStr = staConnected ? WiFi.localIP().toString() : "AP 192.168.4.1";
     j += ",\"ip\":\"" + ipStr + "\"";
@@ -878,22 +881,26 @@ void toggleWifi() {
 
 void fetchWeather() {
   WiFiClient client;
-  client.setTimeout(1500);
+  client.setTimeout(2500);
   if (!client.connect("api.open-meteo.com", 80)) return;
 
   client.print(
-    "GET /v1/forecast?latitude=23.03&longitude=113.14&current_weather=true HTTP/1.1\r\n"
+    "GET /v1/forecast?latitude=23.03&longitude=113.14&current_weather=true HTTP/1.0\r\n"
     "Host: api.open-meteo.com\r\n"
     "Connection: close\r\n\r\n"
   );
 
   uint32_t t0 = millis();
-  while (client.connected() && !client.available() && (millis() - t0 < 2000)) {
+  while (client.connected() && !client.available() && (millis() - t0 < 2500)) {
     delay(5);
   }
   String body = "";
-  while (client.available()) {
-    body += client.readString();
+  while (client.available() || client.connected()) {
+    while (client.available()) {
+      body += (char)client.read();
+    }
+    if (!client.connected()) break;
+    delay(2);
   }
   client.stop();
 
