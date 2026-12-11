@@ -12,6 +12,7 @@
 #include "display_config.h"
 #include "pet_sprites.h"
 #include "scenes.h"
+#include "weather_icons.h"
 #include "web_ui.h"
 
 #if __has_include("wifi_config.h")
@@ -225,7 +226,7 @@ void dropFood(int count = 0) {
     if (!pellets[i].active) {
       pellets[i].active = true;
       pellets[i].x = random(36, SCREEN_W - 36);
-      pellets[i].y = random(16, 24);
+      pellets[i].y = random(24, 34);
       pellets[i].vy = 0.45f + (random(0, 20) / 100.0f);
       dropped++;
     }
@@ -367,7 +368,7 @@ void updateSimulation(uint32_t now) {
       p.x = SCREEN_W - 34;
       p.facingRight = false;
     }
-    if (p.y < 42) p.y = 42;
+    if (p.y < 56) p.y = 56;
     if (p.y > SCREEN_H - 48) p.y = SCREEN_H - 48;
 
     uint32_t animInterval = (now < p.scaredUntil || now < p.happyUntil) ? 100 : 220;
@@ -418,13 +419,13 @@ void renderFrame(uint32_t now) {
   }
 
   if (now < hudUntil) {
-    canvas.fillRoundRect(22, 16, SCREEN_W - 44, 22, 6, 0x18E3);
+    canvas.fillRoundRect(22, 28, SCREEN_W - 44, 22, 6, 0x18E3);
     canvas.setTextColor(0xFFFF);
     canvas.setTextDatum(MC_DATUM);
     canvas.setTextSize(1);
-    canvas.drawString(hudMessage, SCREEN_W / 2, 27);
+    canvas.drawString(hudMessage, SCREEN_W / 2, 39);
   } else if (state.showClock) {
-    // Minimalist holographic clock + weather widget inside 2.54cm prism safe area
+    // Minimalist holographic clock + Chinese weather widget inside 2.54cm prism safe area
     struct tm ti;
     if (getLocalTime(&ti, 0)) {
       char tbuf[8];
@@ -432,39 +433,11 @@ void renderFrame(uint32_t now) {
       canvas.setTextColor(0xE7FF);
       canvas.setTextDatum(TL_DATUM);
       canvas.setTextSize(2);
-      canvas.drawString(tbuf, 22, 18);
+      canvas.drawString(tbuf, 24, 30);
       canvas.setTextSize(1);
     }
     if (hasWeather) {
-      // Mini weather icon inside safe margin
-      int ix = 148, iy = 25;
-      if (weatherCode == 0) {
-        canvas.fillCircle(ix, iy, 4, 0xFFE0); // Sun
-      } else if (weatherCode <= 3) {
-        canvas.fillCircle(ix - 2, iy + 1, 3, 0xBDF7);
-        canvas.fillCircle(ix + 2, iy + 1, 3, 0xBDF7);
-        canvas.fillCircle(ix, iy - 1, 3, 0xFFFF); // Cloud
-      } else if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) {
-        canvas.fillCircle(ix, iy - 1, 3, 0x9CD3);
-        canvas.drawPixel(ix - 2, iy + 4, 0x07FF);
-        canvas.drawPixel(ix + 2, iy + 4, 0x07FF); // Rain
-      } else {
-        canvas.fillCircle(ix, iy, 3, 0xFD20);
-      }
-
-      const char* wlbl = "Clear";
-      if (weatherCode >= 1 && weatherCode <= 3) wlbl = "Cloud";
-      else if (weatherCode == 45 || weatherCode == 48) wlbl = "Fog";
-      else if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) wlbl = "Rain";
-      else if (weatherCode >= 71 && weatherCode <= 86) wlbl = "Snow";
-      else if (weatherCode >= 95) wlbl = "Storm";
-
-      char wbuf[20];
-      snprintf(wbuf, sizeof(wbuf), "%dC %s", (int)roundf(weatherTemp), wlbl);
-      canvas.setTextColor(0xFFE0);
-      canvas.setTextDatum(TR_DATUM);
-      canvas.setTextSize(1);
-      canvas.drawString(wbuf, SCREEN_W - 22, 22);
+      drawWeatherWidget(canvas, SCREEN_W - 24, 30, weatherTemp, weatherCode);
     }
   }
 
