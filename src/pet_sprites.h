@@ -34,7 +34,8 @@ enum PetSpecies : uint8_t {
   SP_SIBUXIANG = 8,
   SP_TUBAOSHU  = 9,
   SP_TUYE      = 10,
-  SP_COUNT     = 11
+  SP_CAICAI    = 11,
+  SP_COUNT     = 12
 };
 
 enum PetColor : uint8_t {
@@ -54,7 +55,7 @@ enum PetColor : uint8_t {
 inline const char* getSpeciesName(uint8_t sp) {
   static const char* names[SP_COUNT] = {
     "金鱼", "斗鱼", "小丑鱼", "水母", "海龟", "章鱼",
-    "天禄", "辟邪", "四不像", "吐宝鼠", "兔爷"
+    "天禄", "辟邪", "四不像", "吐宝鼠", "兔爷", "财财"
   };
   return (sp < SP_COUNT) ? names[sp] : "未知";
 }
@@ -591,6 +592,54 @@ static const char* TPL_TUYE[2][PET_H] = {
   }
 };
 
+// 11. 财财 (Daughter's OC): Gold crown, pale-yellow ears & tail, brick-red head/arms, golden star marks & eyes, white fluffy belly
+static const char* TPL_CAICAI[2][PET_H] = {
+  {
+    ".........GGGG.........",
+    ".........GEEG.........",
+    "....YYYY.GGGG.YYYY....",
+    "....YYYYRRRRRRYYKY....",
+    "....YYRRRGRRGRRRYY....",
+    ".....RRRRRRRRRRRR.....",
+    ".....RRRRGGRRGGRR.....",
+    ".....RRRRWWGGRRRR.....",
+    "..RRR..WWWWWWWW.......",
+    "..RGRRWWWWWWWWWRRR....",
+    "..RRRRWWYWWWWWRRRR....",
+    "...RRRWWWWWWWWWRR.....",
+    "......WWWWWWWWWW......",
+    "...YY.WWWWWWWWWW......",
+    "..YYYYWWWWWWWWWW......",
+    ".YYYYYWWWWWWWWWW......",
+    "..YYY..WWWWWWWW.......",
+    ".......WWW..WWW.......",
+    ".......GGG..GGG.......",
+    "......................"
+  },
+  {
+    "......................",
+    ".........GGGG.........",
+    ".........GEEG.........",
+    "....YYYY.GGGG.YYYY....",
+    "....YYYYRRRRRRYYKY....",
+    "....YYRRRGRRGRRRYY....",
+    ".....RRRRRRRRRRRR.....",
+    ".....RRRRGGRRGGRR.....",
+    ".....RRRRWWGGRRRR.....",
+    "..RRR..WWWWWWWW.......",
+    "..RGRRWWWWWWWWWRRR....",
+    "..RRRRWWYWWWWWRRRR....",
+    "...RRRWWWWWWWWWRR.....",
+    "......WWWWWWWWWW......",
+    "..YYY.WWWWWWWWWW......",
+    ".YYYYYWWWWWWWWWW......",
+    "..YYY..WWWWWWWW.......",
+    ".......WWW..WWW.......",
+    ".......GGG..GGG.......",
+    "......................"
+  }
+};
+
 inline void getColorPair(uint8_t sp, uint8_t colIdx, uint16_t& primary, uint16_t& secondary) {
   if (colIdx == COL_NATURAL) {
     switch (sp) {
@@ -631,6 +680,7 @@ inline uint16_t mapPetPixel(char c, uint8_t sp, uint8_t colIdx, uint16_t pri, ui
     case 'U': return (colIdx == COL_NATURAL) ? 0xB81F : pri;
     case 'M': return (colIdx == COL_NATURAL) ? 0xEC00 : pri;
     case 'T': return (colIdx == COL_NATURAL) ? 0xED2A : pri;
+    case 'Y': return (colIdx == COL_NATURAL) ? 0xFF6E : pri; // Pale yellow (Caicai ears/tail)
   }
   return 0x0000;
 }
@@ -651,6 +701,7 @@ inline void drawPetSprite(LovyanGFX& canvas, int cx, int cy, uint8_t sp, uint8_t
     case SP_SIBUXIANG: rows = TPL_SIBUXIANG[f]; break;
     case SP_TUBAOSHU:  rows = TPL_TUBAOSHU[f];  break;
     case SP_TUYE:      rows = TPL_TUYE[f];      break;
+    case SP_CAICAI:    rows = TPL_CAICAI[f];    break;
     default:           rows = TPL_GOLDFISH[f];  break;
   }
 

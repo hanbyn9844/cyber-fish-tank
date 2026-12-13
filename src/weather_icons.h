@@ -122,12 +122,16 @@ static const char* CN_GLYPHS[7][12] = {
   }
 };
 
-inline void drawCnGlyph(LovyanGFX& canvas, int x, int y, CnGlyphId id, uint16_t color) {
+inline void drawCnGlyph(LovyanGFX& canvas, int x, int y, CnGlyphId id, uint16_t color, int scale = 2) {
   const char** rows = CN_GLYPHS[id];
   for (int r = 0; r < 12; ++r) {
     for (int c = 0; c < 12; ++c) {
       if (rows[r][c] == '#') {
-        canvas.drawPixel(x + c, y + r, color);
+        if (scale <= 1) {
+          canvas.drawPixel(x + c, y + r, color);
+        } else {
+          canvas.fillRect(x + c * scale, y + r * scale, scale, scale, color);
+        }
       }
     }
   }
@@ -184,35 +188,39 @@ inline void drawWeatherIcon16(LovyanGFX& canvas, int cx, int cy, int code) {
 }
 
 inline void drawWeatherWidget(LovyanGFX& canvas, int rightX, int topY, float temp, int code) {
-  // Layout right-aligned inside prism safe margin: [16x16 Icon] [Temp] [Chinese]
+  // Large layout inside 2.54cm prism safe area: [16x16 Icon] [Temp size=2] [Chinese 2x]
   char tbuf[8];
   snprintf(tbuf, sizeof(tbuf), "%dC", (int)roundf(temp));
 
   bool twoChars = (code >= 1 && code <= 3); // 多云
-  int textW = twoChars ? 26 : 13;
-  int tempW = strlen(tbuf) * 6 + 4;
-  int iconX = rightX - textW - tempW - 12;
+  int cnScale = twoChars ? 1 : 2;
+  int cnCharW = 12 * cnScale;
+  int textW = twoChars ? (cnCharW * 2 + 2) : cnCharW;
+  int tempW = strlen(tbuf) * 12 + 4;
+  int iconX = rightX - textW - tempW - 11;
 
-  drawWeatherIcon16(canvas, iconX, topY + 7, code);
+  drawWeatherIcon16(canvas, iconX, topY + 11, code);
 
   canvas.setTextColor(0xFFE0);
   canvas.setTextDatum(TL_DATUM);
+  canvas.setTextSize(2);
+  canvas.drawString(tbuf, iconX + 11, topY + 4);
   canvas.setTextSize(1);
-  canvas.drawString(tbuf, iconX + 12, topY + 3);
 
   int cnX = rightX - textW;
+  int cnY = twoChars ? (topY + 5) : topY;
   if (code == 0) {
-    drawCnGlyph(canvas, cnX, topY + 1, CN_QING, 0xFFE0);
+    drawCnGlyph(canvas, cnX, cnY, CN_QING, 0xFFE0, cnScale);
   } else if (code >= 1 && code <= 3) {
-    drawCnGlyph(canvas, cnX, topY + 1, CN_DUO, 0xFFFF);
-    drawCnGlyph(canvas, cnX + 13, topY + 1, CN_YUN, 0xFFFF);
+    drawCnGlyph(canvas, cnX, cnY, CN_DUO, 0xFFFF, cnScale);
+    drawCnGlyph(canvas, cnX + cnCharW + 2, cnY, CN_YUN, 0xFFFF, cnScale);
   } else if (code == 45 || code == 48) {
-    drawCnGlyph(canvas, cnX, topY + 1, CN_WU, 0xBDF7);
+    drawCnGlyph(canvas, cnX, cnY, CN_WU, 0xBDF7, cnScale);
   } else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-    drawCnGlyph(canvas, cnX, topY + 1, CN_YU, 0x5DFF);
+    drawCnGlyph(canvas, cnX, cnY, CN_YU, 0x5DFF, cnScale);
   } else if (code >= 71 && code <= 86) {
-    drawCnGlyph(canvas, cnX, topY + 1, CN_XUE, 0xFFFF);
+    drawCnGlyph(canvas, cnX, cnY, CN_XUE, 0xFFFF, cnScale);
   } else {
-    drawCnGlyph(canvas, cnX, topY + 1, CN_LEI, 0xFFE0);
+    drawCnGlyph(canvas, cnX, cnY, CN_LEI, 0xFFE0, cnScale);
   }
 }

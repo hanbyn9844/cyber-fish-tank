@@ -432,12 +432,12 @@ void renderFrame(uint32_t now) {
       snprintf(tbuf, sizeof(tbuf), "%02d:%02d", ti.tm_hour, ti.tm_min);
       canvas.setTextColor(0xE7FF);
       canvas.setTextDatum(TL_DATUM);
-      canvas.setTextSize(2);
-      canvas.drawString(tbuf, 24, 30);
+      canvas.setTextSize(3);
+      canvas.drawString(tbuf, 22, 28);
       canvas.setTextSize(1);
     }
     if (hasWeather) {
-      drawWeatherWidget(canvas, SCREEN_W - 24, 30, weatherTemp, weatherCode);
+      drawWeatherWidget(canvas, SCREEN_W - 22, 28, weatherTemp, weatherCode);
     }
   }
 

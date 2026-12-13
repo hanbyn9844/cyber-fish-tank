@@ -140,7 +140,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <script>
-const SPECIES=["金鱼","斗鱼","小丑鱼","水母","海龟","章鱼","天禄","辟邪","四不像","吐宝鼠","兔爷"];
+const SPECIES=["金鱼","斗鱼","小丑鱼","水母","海龟","章鱼","天禄","辟邪","四不像","吐宝鼠","兔爷","财财"];
 const COLORS=[
   ["自然色","linear-gradient(135deg,#ff9a3c,#38d8ff)"],
   ["金橙","#ff9a2e"],["玫红","#f43f8e"],["海蓝","#2ca8ff"],["薄荷绿","#4ef2a1"],
