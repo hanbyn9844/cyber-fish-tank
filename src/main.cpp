@@ -426,8 +426,10 @@ void renderFrame(uint32_t now) {
     canvas.drawString(hudMessage, SCREEN_W / 2, 39);
   } else if (state.showClock) {
     // Minimalist holographic clock + Chinese weather widget inside 2.54cm prism safe area
+    time_t tnow = time(nullptr);
     struct tm ti;
-    if (getLocalTime(&ti, 0)) {
+    localtime_r(&tnow, &ti);
+    if (ti.tm_year > 116) {
       char tbuf[8];
       snprintf(tbuf, sizeof(tbuf), "%02d:%02d", ti.tm_hour, ti.tm_min);
       canvas.setTextColor(0xE7FF);
