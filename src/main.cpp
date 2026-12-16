@@ -875,27 +875,27 @@ void toggleWifi() {
 
 void fetchWeather() {
   WiFiClient client;
-  client.setTimeout(3500);
+  client.setTimeout(3000);
   if (!client.connect("www.nmc.cn", 80)) return;
 
   client.print(
-    "GET /rest/weather?stationid=" + weatherStation + " HTTP/1.0\r\n"
+    "GET /rest/weather?stationid=" + weatherStation + " HTTP/1.1\r\n"
     "Host: www.nmc.cn\r\n"
     "User-Agent: curl/8.0\r\n"
     "Connection: close\r\n\r\n"
   );
 
   uint32_t t0 = millis();
-  while (client.connected() && !client.available() && (millis() - t0 < 3500)) {
-    delay(5);
-  }
   String resp = "";
-  while (client.available() || client.connected()) {
+  resp.reserve(1024);
+  while (millis() - t0 < 3000) {
     while (client.available()) {
       resp += (char)client.read();
+      if (resp.length() > 950 && resp.indexOf("\"wind\":") >= 0) break;
     }
-    if (!client.connected()) break;
-    delay(2);
+    if (resp.length() > 950 && resp.indexOf("\"wind\":") >= 0) break;
+    if (!client.connected() && !client.available()) break;
+    delay(5);
   }
   client.stop();
 
