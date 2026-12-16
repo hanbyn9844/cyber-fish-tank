@@ -114,6 +114,24 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="card">
       <div class="row">
+        <span style="font-weight:700">天气地区 (中央气象台)</span>
+        <span class="pill" id="stnPill">MEcHR</span>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <div class="chip" onclick="setStn('MEcHR')">南海区</div>
+        <div class="chip" onclick="setStn('YOyIv')">佛山市</div>
+        <div class="chip" onclick="setStn('cgdeV')">顺德区</div>
+        <div class="chip" onclick="setStn('DwzZf')">广州市</div>
+        <div class="chip" onclick="setStn('AhpEU')">深圳市</div>
+        <div class="chip" onclick="setStn('cqsJg')">东莞市</div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="stnInput" maxlength="12" placeholder="自定义站点ID (如 MEcHR)" style="margin-top:0;flex:1">
+        <button class="btn btn-sm" onclick="setStn(document.getElementById('stnInput').value.trim())">保存</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
         <span style="font-weight:700">连接家庭 Wi-Fi</span>
         <span class="pill" id="ipPill">AP 模式</span>
       </div>
@@ -194,6 +212,12 @@ async function saveWifi(){
   alert("已保存！鱼缸正在连接新 Wi-Fi，连接成功后屏幕上会显示 IP 地址（也可尝试 http://cyberfish.local）");
 }
 
+async function setStn(s){
+  if(!s){alert("请输入站点ID");return;}
+  await fetch('/api/weather?stn='+encodeURIComponent(s));
+  setTimeout(loadState,1500);
+}
+
 function uploadOta(){
   const f=document.getElementById('otaFile').files[0];
   if(!f){alert("请先选择 firmware.bin 文件");return;}
@@ -236,6 +260,7 @@ async function loadState(){
     document.getElementById('briVal').innerText=d.bri;
     document.getElementById('rotVal').innerText=d.rot;
     document.getElementById('clkBtn').innerText='时钟与天气挂件: '+(d.clk?'开':'关');
+    document.getElementById('stnPill').innerText=d.wstn||'MEcHR';
     document.getElementById('ipPill').innerText=d.ip||'AP 模式';
 
     document.getElementById('scGrid').innerHTML=SCENES.map((s,i)=>

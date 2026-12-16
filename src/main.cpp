@@ -110,7 +110,8 @@ bool staConnected = false;
 bool apFallbackStarted = false;
 uint32_t staStartMs = 0;
 
-// Weather state (Nanhai, Foshan: 23.03N, 113.14E)
+// Weather state (Default: NMC station MEcHR = 广东省佛山市南海区)
+String weatherStation = "MEcHR";
 bool hasWeather = false;
 float weatherTemp = 0.0f;
 int weatherCode = 0;
@@ -186,6 +187,8 @@ void loadState() {
   staSsid          = prefs.getString("ssid", DEFAULT_WIFI_SSID);
   staPass          = prefs.getString("pass", DEFAULT_WIFI_PASS);
   wifiEnabled      = prefs.getBool("wfen", true);
+  weatherStation   = prefs.getString("wstn", "MEcHR");
+  if (weatherStation.length() == 0) weatherStation = "MEcHR";
 
   if (state.rotation > 7) state.rotation = 4;
   if (state.brightness < 20) state.brightness = 20;
@@ -600,6 +603,7 @@ void setupWebServer() {
     j += ",\"hasW\":" + String(hasWeather ? "true" : "false");
     j += ",\"wt\":" + String(weatherTemp, 1);
     j += ",\"wc\":" + String(weatherCode);
+    j += ",\"wstn\":\"" + escapeJson(weatherStation.c_str()) + "\"";
     j += ",\"oxy\":" + String(state.oxygen, 1);
     String ipStr = staConnected ? WiFi.localIP().toString() : "AP 192.168.4.1";
     j += ",\"ip\":\"" + ipStr + "\"";
@@ -744,6 +748,21 @@ void setupWebServer() {
     server.send(200, "text/plain", state.showClock ? "1" : "0");
   });
 
+  server.on("/api/weather", HTTP_GET, []() {
+    String st = server.arg("stn");
+    st.trim();
+    if (st.length() > 0 && st.length() <= 12) {
+      weatherStation = st;
+      prefs.putString("wstn", weatherStation);
+      hasWeather = false;
+      weatherRetryAt = millis() + 200;
+      showHud("Weather: " + weatherStation);
+      server.send(200, "text/plain", "OK");
+    } else {
+      server.send(400, "text/plain", "Invalid Station");
+    }
+  });
+
   server.on("/api/bri", HTTP_GET, []() {
     if (server.hasArg("v")) {
       state.brightness = (uint8_t)constrain(server.arg("v").toInt(), 20, 255);
@@ -856,18 +875,18 @@ void toggleWifi() {
 
 void fetchWeather() {
   WiFiClient client;
-  client.setTimeout(3000);
-  if (!client.connect("wttr.in", 80)) return;
+  client.setTimeout(3500);
+  if (!client.connect("www.nmc.cn", 80)) return;
 
   client.print(
-    "GET /Foshan?format=%t|%C HTTP/1.0\r\n"
-    "Host: wttr.in\r\n"
+    "GET /rest/weather?stationid=" + weatherStation + " HTTP/1.0\r\n"
+    "Host: www.nmc.cn\r\n"
     "User-Agent: curl/8.0\r\n"
     "Connection: close\r\n\r\n"
   );
 
   uint32_t t0 = millis();
-  while (client.connected() && !client.available() && (millis() - t0 < 3000)) {
+  while (client.connected() && !client.available() && (millis() - t0 < 3500)) {
     delay(5);
   }
   String resp = "";
@@ -880,31 +899,29 @@ void fetchWeather() {
   }
   client.stop();
 
-  int hdrEnd = resp.indexOf("\r\n\r\n");
-  if (hdrEnd < 0) return;
-  String body = resp.substring(hdrEnd + 4);
-  body.trim();
+  int rIdx = resp.indexOf("\"real\":");
+  if (rIdx < 0) return;
+  String sub = resp.substring(rIdx);
+  int tIdx = sub.indexOf("\"temperature\":");
+  int iIdx = sub.indexOf("\"info\":\"");
+  if (tIdx < 0 || iIdx < 0) return;
 
-  int sep = body.indexOf('|');
-  if (sep < 0) return;
+  weatherTemp = sub.substring(tIdx + 14).toFloat();
+  int iEnd = sub.indexOf('"', iIdx + 8);
+  String info = (iEnd > iIdx) ? sub.substring(iIdx + 8, iEnd) : "";
 
-  String tempStr = body.substring(0, sep);
-  String condStr = body.substring(sep + 1);
-  condStr.toLowerCase();
-
-  weatherTemp = tempStr.toFloat();
-  if (condStr.indexOf("thunder") >= 0 || condStr.indexOf("storm") >= 0) {
-    weatherCode = 95; // 雷
-  } else if (condStr.indexOf("rain") >= 0 || condStr.indexOf("drizzle") >= 0 || condStr.indexOf("shower") >= 0) {
-    weatherCode = 61; // 雨
-  } else if (condStr.indexOf("snow") >= 0 || condStr.indexOf("sleet") >= 0) {
-    weatherCode = 71; // 雪
-  } else if (condStr.indexOf("fog") >= 0 || condStr.indexOf("mist") >= 0 || condStr.indexOf("haze") >= 0 || condStr.indexOf("smoky") >= 0) {
-    weatherCode = 45; // 雾
-  } else if (condStr.indexOf("cloud") >= 0 || condStr.indexOf("overcast") >= 0) {
-    weatherCode = 2;  // 多云
+  if (info.indexOf("雷") >= 0) {
+    weatherCode = 95;
+  } else if (info.indexOf("雨") >= 0) {
+    weatherCode = 61;
+  } else if (info.indexOf("雪") >= 0) {
+    weatherCode = 71;
+  } else if (info.indexOf("雾") >= 0 || info.indexOf("霾") >= 0) {
+    weatherCode = 45;
+  } else if (info.indexOf("云") >= 0 || info.indexOf("阴") >= 0) {
+    weatherCode = 2;
   } else {
-    weatherCode = 0;  // 晴
+    weatherCode = 0;
   }
   hasWeather = true;
 }
