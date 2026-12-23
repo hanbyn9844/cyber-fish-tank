@@ -1,4 +1,6 @@
 .pio/
 .vscode/
 src/wifi_config.h
+HANDOFF.md
+@eaDir/
 *.log

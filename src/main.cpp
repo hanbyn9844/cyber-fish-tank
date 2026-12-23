@@ -58,15 +58,21 @@ struct PetRuntime {
 };
 
 struct TankState {
-  uint8_t rotation   = 4;
-  bool    invert     = true;
-  uint8_t brightness = 220;
-  uint8_t scene      = SCENE_STREAM;
-  bool    airPump    = true;
-  bool    showClock  = true;
-  float   oxygen     = 88.0f;
-  uint8_t petCount   = 0;
+  uint8_t  rotation       = 4;
+  bool     invert         = true;
+  uint8_t  brightness     = 220;
+  uint8_t  scene          = SCENE_STREAM;
+  bool     airPump        = true;
+  bool     showClock      = true;
+  float    oxygen         = 88.0f;
+  uint8_t  petCount       = 0;
+  bool     idleDimEnabled = true;
+  uint16_t idleMinutes    = 60;
+  uint8_t  idleDimPct     = 10;
 } state;
+
+uint32_t lastActivityMs = 0;
+bool     isIdleDimmed   = false;
 
 PetRuntime pets[MAX_PETS];
 
@@ -168,6 +174,9 @@ void saveState() {
   prefs.putBool("clk", state.showClock);
   prefs.putFloat("oxy", state.oxygen);
   prefs.putUChar("cnt", state.petCount);
+  prefs.putBool("idEn", state.idleDimEnabled);
+  prefs.putUShort("idMin", state.idleMinutes);
+  prefs.putUChar("idPct", state.idleDimPct);
   SavedPet buf[MAX_PETS];
   for (int i = 0; i < state.petCount; ++i) buf[i] = pets[i].info;
   if (state.petCount > 0) {
@@ -184,6 +193,9 @@ void loadState() {
   state.showClock  = prefs.getBool("clk", true);
   state.oxygen     = prefs.getFloat("oxy", 88.0f);
   state.petCount   = prefs.getUChar("cnt", 0);
+  state.idleDimEnabled = prefs.getBool("idEn", true);
+  state.idleMinutes    = prefs.getUShort("idMin", 60);
+  state.idleDimPct     = prefs.getUChar("idPct", 10);
   staSsid          = prefs.getString("ssid", DEFAULT_WIFI_SSID);
   staPass          = prefs.getString("pass", DEFAULT_WIFI_PASS);
   wifiEnabled      = prefs.getBool("wfen", true);
@@ -193,6 +205,9 @@ void loadState() {
   if (state.rotation > 7) state.rotation = 4;
   if (state.brightness < 20) state.brightness = 20;
   if (state.scene >= SCENE_COUNT) state.scene = SCENE_STREAM;
+  if (state.idleMinutes < 1) state.idleMinutes = 1;
+  if (state.idleMinutes > 1440) state.idleMinutes = 1440;
+  if (state.idleDimPct > 100) state.idleDimPct = 100;
 
   if (state.petCount > 0 && state.petCount <= MAX_PETS) {
     SavedPet buf[MAX_PETS];
@@ -211,10 +226,43 @@ void loadState() {
   addDefaultPets();
 }
 
+uint8_t getEffectiveBrightness() {
+  if (state.idleDimEnabled && isIdleDimmed) {
+    uint8_t dimPwm = (uint8_t)((255U * state.idleDimPct + 50U) / 100U);
+    return (dimPwm < state.brightness) ? dimPwm : state.brightness;
+  }
+  return state.brightness;
+}
+
 void applyDisplaySettings() {
   tft.setRotation(state.rotation);
   tft.invertDisplay(state.invert);
-  tft.setBrightness(state.brightness);
+  tft.setBrightness(getEffectiveBrightness());
+}
+
+void registerActivity(uint32_t now) {
+  lastActivityMs = now;
+  if (isIdleDimmed) {
+    isIdleDimmed = false;
+    tft.setBrightness(getEffectiveBrightness());
+  }
+}
+
+void updateIdleDim(uint32_t now) {
+  if (!state.idleDimEnabled) {
+    if (isIdleDimmed) {
+      isIdleDimmed = false;
+      tft.setBrightness(getEffectiveBrightness());
+    }
+    return;
+  }
+  if (!isIdleDimmed) {
+    uint32_t timeoutMs = (uint32_t)state.idleMinutes * 60000UL;
+    if (now - lastActivityMs >= timeoutMs) {
+      isIdleDimmed = true;
+      tft.setBrightness(getEffectiveBrightness());
+    }
+  }
 }
 
 void showHud(const String& msg, uint32_t durationMs = 2400) {
@@ -458,6 +506,7 @@ void handleButton(uint32_t now) {
 
   bool pressed = (digitalRead(BTN_BOOT) == LOW);
   if (pressed && !wasPressed) {
+    registerActivity(now);
     wasPressed = true;
     pressStart = now;
     holdStage = 0;
@@ -477,6 +526,7 @@ void handleButton(uint32_t now) {
       showHud("Rel:Rot | 5s:WiFi", 3800);
     }
   } else if (!pressed && wasPressed) {
+    registerActivity(now);
     wasPressed = false;
     uint32_t held = now - pressStart;
     if (held >= 8000) {
@@ -544,6 +594,7 @@ void handleVibration(uint32_t now) {
 
   if (now - lastVibMs < 250) return; // 250ms debounce to prevent 1 bump -> 2 taps
   lastVibMs = now;
+  registerActivity(now);
 
   if (tapCount < 10) tapCount++;
 
@@ -589,10 +640,12 @@ void setupWebServer() {
   }
   webServerStarted = true;
   server.on("/", HTTP_GET, []() {
-    server.send_P(200, "text/html", INDEX_HTML);
+    server.sendHeader("Content-Encoding", "gzip");
+    server.send_P(200, "text/html; charset=utf-8", (const char*)INDEX_HTML_GZ, sizeof(INDEX_HTML_GZ));
   });
 
   server.on("/api/state", HTTP_GET, []() {
+    uint32_t idleSec = (millis() - lastActivityMs) / 1000UL;
     String j = "{";
     j += "\"rot\":" + String(state.rotation);
     j += ",\"inv\":" + String(state.invert ? "true" : "false");
@@ -600,6 +653,11 @@ void setupWebServer() {
     j += ",\"sc\":" + String(state.scene);
     j += ",\"air\":" + String(state.airPump ? "true" : "false");
     j += ",\"clk\":" + String(state.showClock ? "true" : "false");
+    j += ",\"idleEn\":" + String(state.idleDimEnabled ? "true" : "false");
+    j += ",\"idleMin\":" + String(state.idleMinutes);
+    j += ",\"idlePct\":" + String(state.idleDimPct);
+    j += ",\"dimmed\":" + String((state.idleDimEnabled && isIdleDimmed) ? "true" : "false");
+    j += ",\"idleSec\":" + String(idleSec);
     j += ",\"hasW\":" + String(hasWeather ? "true" : "false");
     j += ",\"wt\":" + String(weatherTemp, 1);
     j += ",\"wc\":" + String(weatherCode);
@@ -623,12 +681,14 @@ void setupWebServer() {
   });
 
   server.on("/api/feed", HTTP_GET, []() {
+    registerActivity(millis());
     dropFood();
     saveState();
     server.send(200, "text/plain", "OK");
   });
 
   server.on("/api/air", HTTP_GET, []() {
+    registerActivity(millis());
     state.airPump = !state.airPump;
     saveState();
     showHud(state.airPump ? "Air Pump: ON" : "Air Pump: OFF");
@@ -636,6 +696,7 @@ void setupWebServer() {
   });
 
   server.on("/api/pet/add", HTTP_GET, []() {
+    registerActivity(millis());
     if (state.petCount >= MAX_PETS) {
       server.send(400, "text/plain", "鱼缸已满（最多6只），请先放生一只");
       return;
@@ -661,6 +722,7 @@ void setupWebServer() {
   });
 
   server.on("/api/pet/interact", HTTP_GET, []() {
+    registerActivity(millis());
     int idx = server.arg("i").toInt();
     if (idx >= 0 && idx < state.petCount) {
       pets[idx].happyUntil = millis() + 1200;
@@ -676,6 +738,7 @@ void setupWebServer() {
   });
 
   server.on("/api/pet/rename", HTTP_GET, []() {
+    registerActivity(millis());
     int idx = server.arg("i").toInt();
     String nm = server.arg("name");
     nm.trim();
@@ -688,6 +751,7 @@ void setupWebServer() {
   });
 
   server.on("/api/pet/remove", HTTP_GET, []() {
+    registerActivity(millis());
     int idx = server.arg("i").toInt();
     if (idx >= 0 && idx < state.petCount && state.petCount > 1) {
       for (int j = idx; j < state.petCount - 1; ++j) {
@@ -700,6 +764,7 @@ void setupWebServer() {
   });
 
   server.on("/api/ysy", HTTP_GET, []() {
+    registerActivity(millis());
     const uint8_t ysySp[5] = { SP_TIANLU, SP_BIXIE, SP_SIBUXIANG, SP_TUBAOSHU, SP_TUYE };
     state.petCount = 5;
     for (int i = 0; i < 5; ++i) {
@@ -718,6 +783,7 @@ void setupWebServer() {
   });
 
   server.on("/api/scene", HTTP_GET, []() {
+    registerActivity(millis());
     uint8_t id = (uint8_t)constrain(server.arg("id").toInt(), 0, SCENE_COUNT - 1);
     state.scene = id;
     saveState();
@@ -726,6 +792,7 @@ void setupWebServer() {
   });
 
   server.on("/api/rot", HTTP_GET, []() {
+    registerActivity(millis());
     state.rotation = (state.rotation + 1) % 8;
     applyDisplaySettings();
     saveState();
@@ -734,6 +801,7 @@ void setupWebServer() {
   });
 
   server.on("/api/inv", HTTP_GET, []() {
+    registerActivity(millis());
     state.invert = !state.invert;
     applyDisplaySettings();
     saveState();
@@ -742,6 +810,7 @@ void setupWebServer() {
   });
 
   server.on("/api/clk", HTTP_GET, []() {
+    registerActivity(millis());
     state.showClock = !state.showClock;
     saveState();
     showHud(state.showClock ? "Clock: ON" : "Clock: OFF");
@@ -749,6 +818,7 @@ void setupWebServer() {
   });
 
   server.on("/api/weather", HTTP_GET, []() {
+    registerActivity(millis());
     String st = server.arg("stn");
     st.trim();
     if (st.length() > 0 && st.length() <= 12) {
@@ -764,12 +834,54 @@ void setupWebServer() {
   });
 
   server.on("/api/bri", HTTP_GET, []() {
+    registerActivity(millis());
     if (server.hasArg("v")) {
       state.brightness = (uint8_t)constrain(server.arg("v").toInt(), 20, 255);
       applyDisplaySettings();
       saveState();
     }
     server.send(200, "text/plain", String(state.brightness));
+  });
+
+  server.on("/api/idle", HTTP_GET, []() {
+    uint32_t now = millis();
+    bool changed = false;
+    if (server.hasArg("en")) {
+      state.idleDimEnabled = (server.arg("en").toInt() != 0);
+      changed = true;
+    }
+    if (server.hasArg("min")) {
+      state.idleMinutes = (uint16_t)constrain(server.arg("min").toInt(), 1, 1440);
+      changed = true;
+    }
+    if (server.hasArg("pct")) {
+      state.idleDimPct = (uint8_t)constrain(server.arg("pct").toInt(), 0, 100);
+      changed = true;
+    }
+    if (server.hasArg("dim") && server.arg("dim").toInt() != 0) {
+      if (state.idleDimEnabled) {
+        isIdleDimmed = true;
+        tft.setBrightness(getEffectiveBrightness());
+      }
+      server.send(200, "text/plain", "OK");
+      return;
+    }
+    if (server.hasArg("wake") && server.arg("wake").toInt() != 0) {
+      registerActivity(now);
+      server.send(200, "text/plain", "OK");
+      return;
+    }
+    registerActivity(now);
+    if (changed) {
+      saveState();
+      applyDisplaySettings();
+      if (state.idleDimEnabled) {
+        showHud("Idle: " + String(state.idleMinutes) + "m -> " + String(state.idleDimPct) + "%");
+      } else {
+        showHud("Auto-Dim: OFF");
+      }
+    }
+    server.send(200, "text/plain", "OK");
   });
 
   server.on("/api/wifi", HTTP_GET, []() {
@@ -799,6 +911,7 @@ void setupWebServer() {
   }, []() {
     HTTPUpload& upload = server.upload();
     if (upload.status == UPLOAD_FILE_START) {
+      registerActivity(millis());
       canvas.fillScreen(0x0000);
       canvas.setTextColor(0x5CE0);
       canvas.setTextDatum(MC_DATUM);
@@ -970,6 +1083,8 @@ void setup() {
   gpio_reset_pin(GPIO_NUM_0);
 
   tft.init();
+  lastActivityMs = millis();
+  isIdleDimmed = false;
   applyDisplaySettings();
 
   canvas.setColorDepth(8);
@@ -990,6 +1105,7 @@ void loop() {
   uint32_t now = millis();
   handleButton(now);
   handleVibration(now);
+  updateIdleDim(now);
   handleWifi(now);
   if (wifiEnabled) {
     server.handleClient();
