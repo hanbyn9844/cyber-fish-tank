@@ -303,7 +303,7 @@ void spawnSparkle(float x, float y, uint16_t level = 0) {
   }
   if (slot < 0) return;
   sparkles[slot].active = true;
-  sparkles[slot].x = (level > 0) ? constrain(x, 42.0f, (float)(SCREEN_W - 42)) : x;
+  sparkles[slot].x = (level > 0) ? constrain(x, 62.0f, (float)(SCREEN_W - 62)) : x;
   sparkles[slot].y = y;
   sparkles[slot].level = level;
   sparkles[slot].expireAt = millis() + (level > 0 ? 1400 : 700);
@@ -481,8 +481,12 @@ void renderFrame(uint32_t now) {
       snprintf(lvBuf, sizeof(lvBuf), "Lv.%u", sparkles[i].level);
       canvas.setTextColor(0xFFE0);
       canvas.setTextDatum(MC_DATUM);
-      canvas.setTextSize(1);
+      canvas.setTextSize(2);
+      // 3-pass offset for crisp bold strokes at size 2
       canvas.drawString(lvBuf, sx, sy);
+      canvas.drawString(lvBuf, sx + 1, sy);
+      canvas.drawString(lvBuf, sx, sy + 1);
+      canvas.setTextSize(1);
     } else {
       canvas.fillCircle(sx - 2, sy, 2, 0xF81F);
       canvas.fillCircle(sx + 2, sy, 2, 0xF81F);
