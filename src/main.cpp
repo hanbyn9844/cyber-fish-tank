@@ -96,8 +96,9 @@ struct Sparkle {
   bool active;
   float x, y;
   uint32_t expireAt;
+  uint16_t level; // 0 = heart, >0 = floating "Lv.<n>"
 };
-static constexpr int MAX_SPARKLES = 8;
+static constexpr int MAX_SPARKLES = 12;
 Sparkle sparkles[MAX_SPARKLES];
 
 uint32_t hudUntil = 0;
@@ -272,29 +273,40 @@ void showHud(const String& msg, uint32_t durationMs = 2400) {
 
 void dropFood(int count = 0) {
   if (count <= 0) count = random(3, 6); // 3~5 random pellets
-  int dropped = 0;
-  for (int i = 0; i < MAX_PELLETS && dropped < count; ++i) {
+  for (int i = 0; i < MAX_PELLETS && count > 0; ++i) {
     if (!pellets[i].active) {
       pellets[i].active = true;
       pellets[i].x = random(36, SCREEN_W - 36);
       pellets[i].y = random(24, 34);
       pellets[i].vy = 0.45f + (random(0, 20) / 100.0f);
-      dropped++;
+      count--;
     }
   }
-  showHud("Fed x" + String(dropped) + "!");
 }
 
-void spawnSparkle(float x, float y) {
+void spawnSparkle(float x, float y, uint16_t level = 0) {
+  int slot = -1;
   for (int i = 0; i < MAX_SPARKLES; ++i) {
     if (!sparkles[i].active) {
-      sparkles[i].active = true;
-      sparkles[i].x = x;
-      sparkles[i].y = y;
-      sparkles[i].expireAt = millis() + 700;
-      return;
+      slot = i;
+      break;
     }
   }
+  if (slot < 0 && level > 0) {
+    // Prioritize level-up text over an existing heart sparkle
+    for (int i = 0; i < MAX_SPARKLES; ++i) {
+      if (sparkles[i].level == 0) {
+        slot = i;
+        break;
+      }
+    }
+  }
+  if (slot < 0) return;
+  sparkles[slot].active = true;
+  sparkles[slot].x = (level > 0) ? constrain(x, 42.0f, (float)(SCREEN_W - 42)) : x;
+  sparkles[slot].y = y;
+  sparkles[slot].level = level;
+  sparkles[slot].expireAt = millis() + (level > 0 ? 1400 : 700);
 }
 
 void initEnvironment() {
@@ -347,7 +359,7 @@ void updateSimulation(uint32_t now) {
   // Update sparkles
   for (int i = 0; i < MAX_SPARKLES; ++i) {
     if (sparkles[i].active) {
-      sparkles[i].y -= 0.45f;
+      sparkles[i].y -= (sparkles[i].level > 0) ? 0.50f : 0.45f;
       if (now > sparkles[i].expireAt) sparkles[i].active = false;
     }
   }
@@ -390,7 +402,7 @@ void updateSimulation(uint32_t now) {
           if (p.info.exp >= 50) {
             p.info.exp -= 50;
             p.info.level++;
-            showHud(String(p.info.name) + " Lv." + String(p.info.level) + "!", 2800);
+            spawnSparkle(p.x, p.y - 26, p.info.level);
           }
         } else {
           float chaseSpeed = 1.65f;
@@ -459,14 +471,23 @@ void renderFrame(uint32_t now) {
     drawPetSprite(canvas, (int)p.x, (int)p.y, p.info.species, p.info.color, p.frame, p.facingRight, 2);
   }
 
-  // Sparkles
+  // Sparkles (hearts & floating level-up numbers)
   for (int i = 0; i < MAX_SPARKLES; ++i) {
     if (!sparkles[i].active) continue;
     int sx = (int)sparkles[i].x;
     int sy = (int)sparkles[i].y;
-    canvas.fillCircle(sx - 2, sy, 2, 0xF81F);
-    canvas.fillCircle(sx + 2, sy, 2, 0xF81F);
-    canvas.fillTriangle(sx - 4, sy + 1, sx + 4, sy + 1, sx, sy + 5, 0xF81F);
+    if (sparkles[i].level > 0) {
+      char lvBuf[12];
+      snprintf(lvBuf, sizeof(lvBuf), "Lv.%u", sparkles[i].level);
+      canvas.setTextColor(0xFFE0);
+      canvas.setTextDatum(MC_DATUM);
+      canvas.setTextSize(1);
+      canvas.drawString(lvBuf, sx, sy);
+    } else {
+      canvas.fillCircle(sx - 2, sy, 2, 0xF81F);
+      canvas.fillCircle(sx + 2, sy, 2, 0xF81F);
+      canvas.fillTriangle(sx - 4, sy + 1, sx + 4, sy + 1, sx, sy + 5, 0xF81F);
+    }
   }
 
   if (now < hudUntil) {
@@ -705,6 +726,7 @@ void setupWebServer() {
       if (pets[idx].info.exp >= 50) {
         pets[idx].info.exp -= 50;
         pets[idx].info.level++;
+        spawnSparkle(pets[idx].x, pets[idx].y - 26, pets[idx].info.level);
       }
       spawnSparkle(pets[idx].x, pets[idx].y - 16);
       saveState();
