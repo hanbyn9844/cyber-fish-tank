@@ -567,27 +567,7 @@ void handleButton(uint32_t now) {
 
 void handleVibration(uint32_t now) {
   static uint32_t lastVibMs = 0;
-  static uint8_t  tapCount = 0;
-  static uint32_t feedPendingAt = 0;
-
-  // Execute delayed double-tap feed if 0.5s passed without a 3rd tap
-  if (feedPendingAt > 0 && now >= feedPendingAt) {
-    feedPendingAt = 0;
-    tapCount = 0;
-    if (now - lastTapFeedMs >= 2000) { // At least 2s between double-tap feeds
-      lastTapFeedMs = now;
-      dropFood();
-      saveState();
-    }
-  }
-
-  // Reset single tap if no 2nd tap within 850ms
-  if (tapCount == 1 && (now - lastVibMs > 850)) {
-    tapCount = 0;
-  }
-  if (tapCount >= 3 && (now - lastVibMs > 1200)) {
-    tapCount = 0;
-  }
+  static bool     hasTapFed = false;
 
   if (!vibTriggered) return;
   vibTriggered = false;
@@ -596,28 +576,23 @@ void handleVibration(uint32_t now) {
   lastVibMs = now;
   registerActivity(now);
 
-  if (tapCount < 10) tapCount++;
-
-  if (tapCount == 1) {
+  // Light tap feeds immediately if >= 1.5s since last tap feed;
+  // taps within 1.5s only startle the fish (continuous tapping feeds every 1.5s).
+  if (!hasTapFed || (now - lastTapFeedMs >= 1500)) {
+    hasTapFed = true;
+    lastTapFeedMs = now;
+    dropFood();
     for (int i = 0; i < state.petCount; ++i) {
       pets[i].scareLevel = 1;
       pets[i].scaredUntil = now + 550;
       pets[i].facingRight = (random(0, 2) == 0);
       pets[i].targetY = random(42, SCREEN_H - 48);
     }
-  } else if (tapCount == 2) {
-    // Wait 0.5s before dropping food in case a 3rd tap comes in
-    feedPendingAt = now + 500;
-    for (int i = 0; i < state.petCount; ++i) {
-      pets[i].scareLevel = 1;
-      pets[i].scaredUntil = now + 700;
-    }
   } else {
-    // 3+ taps: cancel food drop, 2x speed super-scare for 2.5s
-    feedPendingAt = 0;
     for (int i = 0; i < state.petCount; ++i) {
-      pets[i].scareLevel = 2;
-      pets[i].scaredUntil = now + 2500;
+      bool rapidTap = (now < pets[i].scaredUntil);
+      pets[i].scareLevel = rapidTap ? 2 : 1;
+      pets[i].scaredUntil = now + (rapidTap ? 900 : 550);
       pets[i].facingRight = (random(0, 2) == 0);
       pets[i].targetY = random(36, SCREEN_H - 46);
     }
